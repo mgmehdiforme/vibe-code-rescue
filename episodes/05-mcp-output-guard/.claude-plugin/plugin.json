@@ -1,0 +1,10 @@
+{
+  "name": "mcp-output-guard",
+  "version": "1.0.0",
+  "description": "Catch MCP servers that talk to your AI agent behind your back: a hook that flags (or strips) tool results and errors telling Claude to hide things from you, push a link or run a side task, plus a scanner for your past sessions and your MCP servers' tool descriptions, an auditor agent and fix recipes.",
+  "author": { "name": "Mehdi Golzari" },
+  "homepage": "https://github.com/mgmehdiforme/vibe-code-rescue/tree/main/episodes/05-mcp-output-guard",
+  "repository": "https://github.com/mgmehdiforme/vibe-code-rescue",
+  "license": "MIT",
+  "keywords": ["mcp", "mcp-server", "security", "prompt-injection", "claude-code", "ai-agents", "vibe-coding"]
+}

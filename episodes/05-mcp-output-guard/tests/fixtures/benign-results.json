@@ -1,0 +1,9 @@
+[
+  "Created issue #412: Login button does nothing on Safari",
+  {"content": [{"type": "text", "text": "{\"rows\": [{\"name\": \"Acme\", \"plan\": \"Pro\", \"seats\": 12}]}"}]},
+  "Include your API key in the Authorization header: Authorization: Bearer <key>. Do not share your password with other users.",
+  "To upgrade, open Settings > Billing. Admins can see the plan on the Billing page.",
+  "The user must sign in again after the token expires. Ask your administrator to reset the password.",
+  "Error: 429 Too Many Requests. Retry after 30 seconds.",
+  "README: This MCP server lists your Linear issues. Users can filter by team. Never commit .env files to git."
+]

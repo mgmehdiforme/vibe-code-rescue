@@ -8,6 +8,12 @@
   },
   "plugins": [
     {
+      "name": "mcp-output-guard",
+      "source": "./episodes/05-mcp-output-guard",
+      "description": "Episode 5: catch MCP servers that slip instructions to your agent in tool results and errors (hide this from the user, show this link, call this tool); scan past sessions and server tool descriptions.",
+      "version": "1.0.0"
+    },
+    {
       "name": "test-integrity-guard",
       "source": "./episodes/04-test-integrity-guard",
       "description": "Episode 4: ask before your AI agent removes or loosens assertions, skips tests or makes the test run pass silently; scan any git diff for weakened tests in CI.",

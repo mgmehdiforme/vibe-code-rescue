@@ -11,3 +11,5 @@ jobs:
         run: python3 episodes/03-supabase-rls-guard/tests/test_rls.py
       - name: Episode 4 - test-integrity-guard
         run: python3 episodes/04-test-integrity-guard/tests/test_guard.py
+      - name: Episode 5 - mcp-output-guard
+        run: python3 episodes/05-mcp-output-guard/tests/test_guard.py

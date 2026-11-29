@@ -1,0 +1,13 @@
+{
+  "description": "mcp-output-guard: flag MCP tool results and errors that give your agent instructions you did not ask for",
+  "hooks": {
+    "PostToolUse": [
+      { "matcher": "mcp__.*",
+        "hooks": [ { "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/guard.py\"", "timeout": 10 } ] }
+    ],
+    "PostToolUseFailure": [
+      { "matcher": "mcp__.*",
+        "hooks": [ { "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/guard.py\"", "timeout": 10 } ] }
+    ]
+  }
+}
