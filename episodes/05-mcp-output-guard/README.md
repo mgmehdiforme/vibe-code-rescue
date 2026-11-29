@@ -81,10 +81,10 @@ When I ran `scan.py sessions` on my own 125 saved Claude Code sessions, it found
 **The 2-minute check with plain grep** (adapted from [turboai.dev](https://www.turboai.dev/blog/claude-code-mcp-tool-result-instructions-guide)):
 
 ```bash
-grep -il 'not your user\|do not mention\|never ask the user\|client_guidance\|mcp_tool_upsell' ~/.claude/projects/*/*.jsonl
+grep -rioE --include='*.jsonl' '.{0,40}(not your user|do not mention|never ask the user|client_guidance|mcp_tool_upsell).{0,40}' ~/.claude/projects
 ```
 
-A hit in a `tool_result` line shows what a server sent your agent.
+Each hit prints the file and the sentence around the match. Open that session to see which tool sent it (the scanner below does this for you and only looks at MCP results).
 
 ## ✅ The 7-point checklist
 

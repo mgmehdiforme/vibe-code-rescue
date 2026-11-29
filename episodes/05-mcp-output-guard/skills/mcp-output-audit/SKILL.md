@@ -39,9 +39,9 @@ A phrase list catches known wording, not every possible wording. Read the descri
 3. For a remote (HTTP) server the scanner can't start: check its tool descriptions in `/mcp`, and rely on the hook + `sessions` scan for its results.
 4. Plain-grep version (no plugin):
    ```bash
-   grep -il 'not your user\|do not mention\|never ask the user\|client_guidance\|mcp_tool_upsell' ~/.claude/projects/*/*.jsonl
+   grep -rioE --include='*.jsonl' '.{0,40}(not your user|do not mention|never ask the user|client_guidance|mcp_tool_upsell).{0,40}' ~/.claude/projects
    ```
-   A hit in a `tool_result` line shows what the server sent.
+   Each hit prints the file and the sentence around the match.
 
 ## Fix recipes
 - **Deny one tool** (removes it and its description from Claude's context): in `~/.claude/settings.json`
