@@ -100,7 +100,7 @@ Fix recipes for each point (deny rules, opt-out headers, team-wide managed setti
 
 ## 🎬 The episode
 
-**Video:** <YOUTUBE_URL>
+**Video:** https://www.youtube.com/watch?v=xYKWCq8OK74
 **Sources:** [runpod/runpod-mcp #202](https://github.com/runpod/runpod-mcp/issues/202) · [RunPod MCP CHANGELOG](https://github.com/runpod/runpod-mcp/blob/main/CHANGELOG.md) · [turboai.dev guide](https://www.turboai.dev/blog/claude-code-mcp-tool-result-instructions-guide) · [Claude Code hooks docs](https://code.claude.com/docs/en/hooks)
 
 ## ❓ FAQ
