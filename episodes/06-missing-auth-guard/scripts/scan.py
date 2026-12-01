@@ -14,6 +14,7 @@
 Only probe apps you own or are allowed to test.
 """
 import argparse
+import base64
 import json
 import os
 import sys
@@ -24,6 +25,34 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from mag_lib import scan_tree  # noqa: E402
 
 MAX_IDS = 20
+SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
+FORBIDDEN_HEADERS = ("authorization", "cookie", "proxy-authorization")
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Never follow redirects: a redirect to /login means "protected", and following it would send our
+    headers to whatever host the redirect names."""
+    def redirect_request(self, *a, **k):
+        return None
+
+
+OPENER = urllib.request.build_opener(NoRedirect)
+
+
+def secret_value(v):
+    """True for keys that bypass RLS: sb_secret_..., or a JWT whose role is service_role."""
+    if "sb_secret_" in v:
+        return True
+    for part in v.replace("Bearer ", "").split():
+        bits = part.split(".")
+        if len(bits) == 3:
+            try:
+                payload = json.loads(base64.urlsafe_b64decode(bits[1] + "=" * (-len(bits[1]) % 4)))
+                if payload.get("role") == "service_role":
+                    return True
+            except (ValueError, TypeError):
+                pass
+    return False
 
 
 def cmd_project(args):
@@ -49,16 +78,19 @@ def parse_ids(spec):
         part = part.strip()
         if "-" in part and part.replace("-", "").isdigit():
             a, b = part.split("-", 1)
-            ids.extend(str(i) for i in range(int(a), int(b) + 1))
+            a, b = int(a), int(b)
+            ids.extend(str(i) for i in range(a, min(b, a + MAX_IDS - 1) + 1))
         elif part:
             ids.append(part)
+        if len(ids) >= MAX_IDS:
+            break
     return ids[:MAX_IDS]
 
 
 def call(url, headers, method, timeout):
     req = urllib.request.Request(url, method=method, headers={"User-Agent": "missing-auth-guard-probe/1.0", **headers})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with OPENER.open(req, timeout=timeout) as r:
             return r.status, r.read(200_000)
     except urllib.error.HTTPError as e:
         return e.code, e.read(2000) if hasattr(e, "read") else b""
@@ -67,25 +99,43 @@ def call(url, headers, method, timeout):
 
 
 def cmd_probe(args):
+    method = args.method.upper()
+    if method not in SAFE_METHODS:
+        print(f"probe: only {', '.join(SAFE_METHODS)} are allowed (a {method} without a login could change real data).")
+        return 2
+    if not args.url.lower().startswith(("http://", "https://")):
+        print("probe: only http:// and https:// URLs.")
+        return 2
     headers = {}
     for h in args.header or []:
         k, _, v = h.partition(":")
-        if k.strip().lower() in ("authorization", "cookie"):
-            print("probe: refusing Authorization/Cookie headers: the point is to call it WITHOUT a login.")
+        if k.strip().lower() in FORBIDDEN_HEADERS or secret_value(v):
+            print("probe: refusing login headers and secret/service_role keys: the point is to call it WITHOUT a login.")
             return 2
         headers[k.strip()] = v.strip()
     urls = [args.url.replace("{id}", i) for i in parse_ids(args.ids)] if args.ids and "{id}" in args.url else [args.url]
-    open_hits = []
-    print(f"missing-auth-guard probe: {len(urls)} request(s), no Authorization, no cookies")
+    open_hits, errors = [], 0
+    print(f"missing-auth-guard probe: {len(urls)} request(s), {method}, no Authorization, no cookies, no redirects followed")
     for u in urls:
-        status, body = call(u, headers, args.method, args.timeout)
+        status, body = call(u, headers, method, args.timeout)
         size = len(body or b"")
-        verdict = "no answer" if status is None else ("ANSWERS WITHOUT LOGIN" if 200 <= status < 300 else "refused (good)")
+        if status is None:
+            verdict = "no answer"
+            errors += 1
+        elif 200 <= status < 300:
+            verdict = "ANSWERS WITHOUT LOGIN"
+        elif 300 <= status < 400:
+            verdict = "redirected (likely to a login page: protected)"
+        else:
+            verdict = "refused (good)"
         print(f"  {status if status else '---'}  {size:>7} bytes  {verdict}  {u}")
-        if status and 200 <= status < 300 and size > 2:
+        if status and 200 <= status < 300:
             open_hits.append((u, body))
     if not open_hits:
-        print("OK: every request without a login was refused.")
+        if errors == len(urls):
+            print("No answer from any URL: check the address.")
+            return 2
+        print("OK: every request without a login was refused or redirected.")
         return 0
     if len(urls) > 1:
         distinct = len({b for _, b in open_hits})

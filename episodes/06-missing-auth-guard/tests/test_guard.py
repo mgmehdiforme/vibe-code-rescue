@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Tests for missing-auth-guard. Run: python3 tests/test_guard.py"""
+import base64
 import http.server
 import json
 import os
@@ -277,6 +278,153 @@ class TestHook(unittest.TestCase):
         self.assertEqual(r.returncode, 0)
 
 
+class TestReviewRegressions(unittest.TestCase):
+    """Cases from the independent review (1 Dec 2026)."""
+
+    def test_second_handler_without_auth_in_same_file(self):
+        code = """import { createClient } from "@supabase/supabase-js";
+export async function GET(req: Request) {
+  const { data: { user } } = await supa.auth.getUser();
+  if (!user) return new Response(null, { status: 401 });
+  return Response.json(await supa.from("notes").select("*").eq("user_id", user.id));
+}
+export async function DELETE(req: Request) {
+  const admin = createClient(process.env.SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
+  await admin.from("notes").delete().neq("id", 0);
+  return new Response(null, { status: 204 });
+}"""
+        f = scan_text("app/api/notes/route.ts", code)
+        self.assertEqual(cats(f), ["service-role-no-auth"])
+        self.assertEqual(f[0]["line"], 8)
+
+    def test_express_one_protected_one_open(self):
+        code = """app.get("/api/me", requireAuth, async (req, res) => { res.json(await db.query("select * from users where id = $1", [req.user.id])); });
+app.get("/api/invoices/:id", async (req, res) => {
+  const r = await db.query("select * from invoices where id = $1", [req.params.id]);
+  res.json(r.rows[0]);
+});"""
+        f = scan_text("server/routes.js", code)
+        self.assertEqual(cats(f), ["id-no-owner", "route-no-auth"])
+        self.assertTrue(all(x["line"] >= 2 for x in f))
+
+    def test_express_global_middleware(self):
+        code = """app.use(authMiddleware);
+app.get("/api/notes", async (req, res) => { res.json(await db.query("select * from notes where user_id = $1", [req.user.id])); });"""
+        self.assertEqual(scan_text("server/index.js", code), [])
+
+    def test_hono_jwt_and_fastapi_depends(self):
+        hono = """app.use("/api/*", jwt({ secret: env.JWT_SECRET }));
+app.get("/api/notes", async (c) => c.json(await db.select().from(notes)));"""
+        self.assertEqual(scan_text("src/server.ts", hono), [])
+        fastapi = """@app.get("/items")
+async def items(user = Depends(get_current_active_user)):
+    return session.query(Item).filter(Item.owner_id == user.id).all()"""
+        self.assertEqual(scan_text("api/main.py", fastapi), [])
+
+    def test_lovable_forwarded_header_variable(self):
+        code = """Deno.serve(async (req) => {
+  const authHeader = req.headers.get('Authorization')!;
+  const supabase = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, { global: { headers: { Authorization: authHeader } } });
+  const { data } = await supabase.from('notes').select('*');
+  return new Response(JSON.stringify(data));
+});"""
+        self.assertEqual(scan_text("supabase/functions/notes/index.ts", code), [])
+
+    def test_with_supabase_wrapper(self):
+        code = """import { withSupabase } from 'npm:@supabase/server@1'
+export default { fetch: withSupabase({ auth: 'secret' }, async (_req, ctx) => {
+  const { data } = await ctx.supabaseAdmin.from('jobs').select('*'); return Response.json(data) }) }"""
+        self.assertEqual(scan_text("supabase/functions/cron-job/index.ts", code), [])
+        none = code.replace("'secret'", "'none'")
+        self.assertEqual(cats(scan_text("supabase/functions/cron-job/index.ts", none)), ["service-role-no-auth"])
+
+    def test_verify_jwt_false_ok_when_function_checks_caller(self):
+        d = tempfile.mkdtemp()
+        try:
+            os.makedirs(os.path.join(d, "supabase", "functions", "cron-job"))
+            with open(os.path.join(d, "supabase", "functions", "cron-job", "index.ts"), "w") as fh:
+                fh.write("export default { fetch: withSupabase({ auth: 'secret' }, async (_r, ctx) => Response.json(1)) }")
+            os.makedirs(os.path.join(d, "supabase", "functions", "open-one"))
+            with open(os.path.join(d, "supabase", "functions", "open-one", "index.ts"), "w") as fh:
+                fh.write("Deno.serve(async () => Response.json(1));")
+            with open(os.path.join(d, "supabase", "config.toml"), "w") as fh:
+                fh.write("[functions.cron-job]\nverify_jwt = false\n\n[functions.open-one]\nverify_jwt = false\n")
+            f, _ = scan_tree(d)
+            self.assertEqual([(x["category"], x["line"]) for x in f], [("jwt-off", 5)])
+        finally:
+            shutil.rmtree(d)
+
+    def test_array_find_and_cookie_delete_are_not_db(self):
+        code = """import { cookies } from "next/headers";
+const PLANS = [{ id: "pro" }];
+export async function POST(req: Request, { params }) { cookies().delete("session"); return Response.json(PLANS.find((p) => p.id === params.id)); }"""
+        self.assertEqual(scan_text("app/api/plans/[id]/route.ts", code), [])
+
+    def test_idor_multi_key_destructuring_and_select_list(self):
+        code = """Deno.serve(async (req) => {
+  const { data: { user } } = await supabase.auth.getUser(req.headers.get('Authorization')!.replace('Bearer ', ''));
+  if (!user) return new Response('no', { status: 401 });
+  const { id, name } = await req.json();
+  const { data } = await supabase.from('projects').select('id, name, user_id').eq('id', id);
+  return Response.json(data);
+});"""
+        self.assertEqual(cats(scan_text("supabase/functions/p/index.ts", code)), ["id-no-owner"])
+        fixed = code.replace(".eq('id', id)", ".eq('id', id).eq('user_id', user.id)")
+        self.assertEqual(scan_text("supabase/functions/p/index.ts", fixed), [])
+
+    def test_python_comment_does_not_count_as_auth(self):
+        code = """@app.get("/orders/{order_id}")
+def get_order(order_id: int):
+    # login_required TODO
+    return session.query(Order).get(order_id)"""
+        self.assertIn("route-no-auth", cats(scan_text("api/orders.py", code)))
+
+    def test_route_tsx_and_cra_client(self):
+        code = 'export async function GET() { return Response.json(await prisma.user.findMany()); }'
+        self.assertEqual(cats(scan_text("app/api/users/route.tsx", code)), ["route-no-auth"])
+        cra = 'const dev = process.env.NODE_ENV; export const ok = (password) => password === "hunter22";'
+        self.assertEqual(cats(scan_text("src/Login.js", cra)), ["client-only-auth"])
+        self.assertEqual(scan_text("src/Nav.tsx", 'const role = localStorage.getItem("role"); export const Nav = () => <b>{role}</b>;'), [])
+
+    def test_markdown_docs_not_blocked(self):
+        self.assertEqual(scan_text("README.md", "supabase functions deploy stripe-webhook --no-verify-jwt"), [])
+
+    def test_middleware_detection(self):
+        d = tempfile.mkdtemp()
+        try:
+            for body, expect in [
+                ('export default clerkMiddleware(); export const config = { matcher: ["/((?!_next|.*\\..*).*)", "/(api|trpc)(.*)"] };', True),
+                ('export async function middleware(req) { return await updateSession(req) } export const config = { matcher: ["/api/:path*", "/dashboard/:path*"] };', True),
+                ('export default auth(); export const config = { matcher: ["/((?!api|_next/static|_next/image|favicon.ico).*)"] };', False),
+            ]:
+                with open(os.path.join(d, "middleware.ts"), "w") as fh:
+                    fh.write(body)
+                from mag_lib import middleware_protects_api
+                self.assertEqual(middleware_protects_api(d), expect, body)
+        finally:
+            shutil.rmtree(d)
+
+
+class TestHookRobustness(unittest.TestCase):
+    def test_non_utf8_file_and_null_strings(self):
+        d = tempfile.mkdtemp()
+        try:
+            p = os.path.join(d, "app", "api", "x", "route.ts")
+            os.makedirs(os.path.dirname(p))
+            with open(p, "wb") as fh:
+                fh.write(b"\xff\xfe export async function GET() {}")
+            r = subprocess.run([sys.executable, os.path.join(SCRIPTS, "guard.py")],
+                               input=json.dumps({"tool_name": "Edit", "tool_input": {"file_path": p, "old_string": None, "new_string": None}}),
+                               capture_output=True, text=True, env={**os.environ, "CLAUDE_PROJECT_DIR": d})
+            self.assertEqual(r.returncode, 0, r.stderr)
+            r = subprocess.run([sys.executable, os.path.join(SCRIPTS, "guard.py")],
+                               input=json.dumps({"tool_name": "MultiEdit", "tool_input": {"file_path": "app/api/x/route.ts", "edits": "nope"}}),
+                               capture_output=True, text=True, env={**os.environ, "CLAUDE_PROJECT_DIR": d})
+            self.assertEqual(r.returncode, 0, r.stderr)
+        finally:
+            shutil.rmtree(d)
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -285,6 +433,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self.path.startswith("/open/"):
             body = json.dumps({"id": self.path.rsplit("/", 1)[-1], "db_key": "k-" + self.path[-1]}).encode()
             self.send_response(200)
+        elif self.path.startswith("/redir"):
+            self.send_response(307)
+            self.send_header("Location", "/login")
+            self.end_headers()
+            return
         elif self.path == "/same":
             body = b'{"public": true}'
             self.send_response(200)
@@ -326,6 +479,25 @@ class TestProbe(unittest.TestCase):
     def test_refuses_auth_header(self):
         code, out = run_scan("probe", self.base + "/locked", "--header", "Authorization: Bearer x")
         self.assertEqual(code, 2)
+
+    def test_redirect_is_protected_not_open(self):
+        code, out = run_scan("probe", self.base + "/redir/{id}", "--ids", "1-3")
+        self.assertEqual(code, 0)
+        self.assertIn("redirected", out)
+
+    def test_unsafe_method_and_secret_refused(self):
+        self.assertEqual(run_scan("probe", self.base + "/open/1", "--method", "DELETE")[0], 2)
+        self.assertEqual(run_scan("probe", self.base + "/open/1", "--header", "apikey: sb_secret_abcdefgh")[0], 2)
+        jwt = "eyJhbGciOiJIUzI1NiJ9." + base64.urlsafe_b64encode(json.dumps({"role": "service_role"}).encode()).decode().rstrip("=") + ".sig"
+        self.assertEqual(run_scan("probe", self.base + "/open/1", "--header", "apikey: " + jwt)[0], 2)
+        self.assertEqual(run_scan("probe", "file:///etc/passwd")[0], 2)
+
+    def test_huge_range_is_fast(self):
+        import time
+        t0 = time.time()
+        code, out = run_scan("probe", self.base + "/locked/{id}", "--ids", "1-300000000")
+        self.assertLess(time.time() - t0, 10)
+        self.assertIn("20 request(s)", out)
 
     def test_id_cap(self):
         code, out = run_scan("probe", self.base + "/open/{id}", "--ids", "1-100")

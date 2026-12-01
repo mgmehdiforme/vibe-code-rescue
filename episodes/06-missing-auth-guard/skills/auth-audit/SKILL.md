@@ -14,20 +14,20 @@ Real-world basis (cite this, do not invent more):
 ## The five checks
 | Category | What it looks like | Severity |
 |---|---|---|
-| jwt-off | `[functions.x] verify_jwt = false` in `supabase/config.toml`, or `supabase functions deploy --no-verify-jwt` | high |
+| jwt-off | `[functions.x] verify_jwt = false` in `supabase/config.toml` while the function's code checks nothing, or `supabase functions deploy --no-verify-jwt` in a script | high |
 | service-role-no-auth | an edge function / API route creates a client with `SUPABASE_SERVICE_ROLE_KEY` (or `sb_secret_...`) and never calls `auth.getUser` / verifies a JWT or signature | high |
 | client-only-auth | `if (password === "sales2026")`, `VITE_ADMIN_PASSWORD`, `localStorage.getItem("isAdmin")` in browser code | high |
 | route-no-auth | an API route reads/writes data with no session/JWT check | medium |
 | id-no-owner | the handler loads a row by an id from the request (`params.id`, `req.query.id`, body `{ id }`) and the query has no `user_id` / owner / membership filter | medium |
 
 ## The 7-point checklist
-1. Every edge function has `verify_jwt = true`, unless it is a webhook that checks a signature (mark it `# auth-guard: public <reason>`).
+1. Every edge function has `verify_jwt = true`, unless it checks a signature or secret key itself (Supabase's `withSupabase({ auth: 'secret' })` for cron/service calls, a signed webhook), or is public on purpose with no private data (mark it `# auth-guard: public <reason>`).
 2. Every function that uses the service_role key reads the caller first and rejects when there is none.
 3. Every API route that touches data checks the session on the server (401 when there is none).
 4. Every lookup by id also filters by the owner (or checks membership) — returning 404, not 403, for someone else's record.
 5. No password, admin flag or "unlocked" state lives in browser code or localStorage; data is fetched only after the server checked the user.
 6. Ids exposed in URLs are not guessable (UUIDs), as defence in depth — never as the only check.
-7. A no-login probe of every public URL returns 401/403 (`scan.py probe`), run in CI after each deploy.
+7. A no-login request to every data endpoint returns 401/403 (`scan.py probe`), run in CI after each deploy. A 401 from the gateway is not an ownership check: test ids too.
 
 ## How to audit
 1. `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/scan.py" project .` (exit 1 when something is found).
@@ -41,6 +41,21 @@ Real-world basis (cite this, do not invent more):
    ```
 
 ## Fix recipes
+
+### Supabase edge function: the `withSupabase` wrapper (Supabase docs, Nov 2026)
+```ts
+import { withSupabase } from "npm:@supabase/server@1";
+
+export default {
+  fetch: withSupabase({ auth: "user" }, async (req, ctx) => {
+    const { id } = await req.json();
+    // ctx.supabase is scoped to the caller: Row Level Security applies
+    const { data } = await ctx.supabase.from("projects").select("id, name").eq("id", id).single();
+    return data ? Response.json(data) : new Response("Not found", { status: 404 });
+  }),
+};
+```
+Supabase's docs warn: a handler that queries a shared table through `ctx.supabaseAdmin` without filtering by the caller's ID returns every user's rows. Use `auth: "secret"` (with `verify_jwt = false`) only for cron and service-to-service calls.
 
 ### Supabase edge function: read the caller, then filter by owner
 ```ts

@@ -46,13 +46,15 @@ Before every `Write`, `Edit` and `MultiEdit`, the hook checks what the change **
 
 | When Claude is about to write… | Decision |
 |---|---|
-| `verify_jwt = false` in `supabase/config.toml`, or `supabase functions deploy --no-verify-jwt` | **blocked** |
-| an edge function / API route that uses the `service_role` / `sb_secret_` key and never checks the caller | **blocked** |
+| `verify_jwt = false` in `supabase/config.toml` for a function whose code checks nothing (no `withSupabase` auth mode, `getUser` or signature), or `supabase functions deploy --no-verify-jwt` in a script | **blocked** |
+| an edge function / API handler that uses the `service_role` / `sb_secret_` key (or `supabaseAdmin`) and never checks the caller | **blocked** |
 | a login or admin gate that only exists in browser code (`password === "…"`, `VITE_ADMIN_PASSWORD`, `localStorage.getItem("isAdmin")`) | **blocked** |
-| an API route that reads or writes data with no session / JWT check | asks you |
-| a record loaded by an id from the request with no owner filter (`user_id`, owner, membership): the IDOR from the Orca report | asks you |
+| an API handler that reads or writes the database with no session / JWT check | asks you |
+| a record loaded by an id from the request with no owner in the query (`user_id`, owner, membership): the IDOR from the Orca report | asks you |
 
-Works with Supabase edge functions, Next.js route handlers and `pages/api`, SvelteKit/Nuxt server routes, Express/Fastify/Hono and FastAPI/Flask routes.
+Each handler is checked on its own: a protected `GET` does not hide an unprotected `DELETE` in the same file.
+
+Built for the shapes AI tools generate most: Supabase edge functions (including the `withSupabase` wrapper), Next.js route handlers and `pages/api`, SvelteKit/Nuxt server routes. Common Express/Hono/Fastify and FastAPI/Flask patterns are covered too (route middleware, `app.use(auth…)`, `jwt()`, `Depends(get_current_user)`).
 
 A webhook or health check that is public on purpose? Add `auth-guard: public <reason>` in the file (or on the `verify_jwt = false` line), or list globs in `.authguardignore`. Modes: `AUTH_GUARD_MODE=block` (default), `ask` (ask for everything), `warn`, `off`.
 
@@ -74,35 +76,35 @@ python3 scripts/scan.py probe https://<ref>.supabase.co/functions/v1/<name>    #
 python3 scripts/scan.py probe 'https://your-app.com/api/projects/{id}' --ids 1-5   # can a stranger count through ids?
 ```
 
-`probe` never sends a login or cookie (it refuses to), caps at 20 requests and is for apps you own.
+`probe` never sends a login, cookie or secret key (it refuses to), only uses GET/HEAD/OPTIONS, never follows redirects (a redirect to your login page counts as protected), caps at 20 requests and is for apps you own.
 
-The demo app in [`tests/fixtures/vulnerable-app`](tests/fixtures/vulnerable-app) has all five mistakes (10 findings, 7 high); [`fixed-app`](tests/fixtures/fixed-app) is the same app done right (0 findings). Before publishing, I ran the scanner on 18 of my own projects (1,029 files): the first version mistook a browser `api.put("/settings", …)` call for a server route. That's fixed and covered by a test, and the scan is now clean on all 18.
+The demo app in [`tests/fixtures/vulnerable-app`](tests/fixtures/vulnerable-app) has all five mistakes (10 findings, 7 high); [`fixed-app`](tests/fixtures/fixed-app) is the same app done right (0 findings). Before publishing, I ran the scanner on 18 of my own projects (1,029 files): the first version mistook a browser `api.put("/settings", …)` call for a server route. That's fixed and covered by a test, and the scan is now clean on all 18. Then an independent review found 12 more bugs (the probe followed redirects, one protected handler hid an unprotected one in the same file); all 12 are fixed and have tests.
 
 **The 2-minute check with plain shell:**
 
 ```bash
-grep -n "verify_jwt *= *false" supabase/config.toml
+grep -n "verify_jwt" supabase/config.toml supabase/config.jsonc
 curl -s -o /dev/null -w "%{http_code}\n" https://<ref>.supabase.co/functions/v1/<name>   # you want 401
 ```
 
-Then open your app in a private window, logged out, and paste the URL of a page or API call that shows *your* data, with another id.
+A 401 only proves the gateway works. Then log in as user A, resend an API call that loads A's record with another id, and open your app in a private window, logged out: is the data already in the page source, the JavaScript files or the network tab?
 
 ## ✅ The 7-point checklist
 
-1. Every edge function has `verify_jwt = true`, unless it is a webhook that checks a signature.
+1. Every edge function has `verify_jwt = true`, unless it checks a signature or secret key itself, or is public on purpose with no private data.
 2. Every function that uses the `service_role` key reads the caller first and rejects when there is none.
 3. Every API route that touches data checks the session on the server (401 when there is none).
 4. Every lookup by id also filters by the owner or checks membership (404 for someone else's record).
 5. No password, admin flag or "unlocked" state lives in browser code or localStorage; data loads only after the server checked the user.
 6. Ids in URLs are not guessable (UUIDs), as a second layer, never as the only check.
-7. A no-login probe of every public URL returns 401/403, in CI after each deploy.
+7. A no-login request to every data endpoint returns 401/403, in CI after each deploy.
 
 Fix recipes for each point (Supabase `auth.getUser` + owner filter, forwarding the caller's JWT so RLS applies, Next.js session + `userId` in the same query, signed webhooks, replacing a browser-only login) are in the [`auth-audit` skill](skills/auth-audit/SKILL.md).
 
 ## 🎬 The episode
 
 **Video:** <YOUTUBE_URL>
-**Sources:** [Orca Security: How AI App Builders Leak Their Own Credentials](https://orca.security/resources/blog/how-ai-app-builders-leak-their-own-credentials) · [Pluto Security: 16,666 exposed ChatGPT Sites](https://pluto.security/blog/exposed-chatgpt-sites/) · [Supabase: function configuration (verify_jwt)](https://supabase.com/docs/guides/functions/function-configuration) · [Claude Code hooks](https://code.claude.com/docs/en/hooks)
+**Sources:** [Orca Security: How AI App Builders Leak Their Own Credentials](https://orca.security/resources/blog/how-ai-app-builders-leak-their-own-credentials) · [Pluto Security: 16,666 exposed ChatGPT Sites](https://pluto.security/blog/exposed-chatgpt-sites/) · [Supabase: function configuration (verify_jwt)](https://supabase.com/docs/guides/functions/function-configuration) · [Supabase: securing edge functions](https://supabase.com/docs/guides/functions/auth) · [Claude Code hooks](https://code.claude.com/docs/en/hooks)
 
 ## ❓ FAQ
 
@@ -122,7 +124,7 @@ scripts/mag_lib.py                the five checks
 skills/auth-audit/                what to look for + fix recipes
 commands/auth-check.md            /auth-check
 agents/auth-auditor.md            read-only auditor agent
-tests/test_guard.py               python3 tests/test_guard.py (40 tests)
+tests/test_guard.py               python3 tests/test_guard.py (57 tests)
 tests/fixtures/                   vulnerable-app and fixed-app demo projects
 ```
 
