@@ -78,7 +78,7 @@ python3 scripts/scan.py probe 'https://your-app.com/api/projects/{id}' --ids 1-5
 
 `probe` never sends a login, cookie or secret key (it refuses to), only uses GET/HEAD/OPTIONS, never follows redirects (a redirect to your login page counts as protected), caps at 20 requests and is for apps you own.
 
-The demo app in [`tests/fixtures/vulnerable-app`](tests/fixtures/vulnerable-app) has all five mistakes (10 findings, 7 high); [`fixed-app`](tests/fixtures/fixed-app) is the same app done right (0 findings). Before publishing, I ran the scanner on 18 of my own projects (1,029 files): the first version mistook a browser `api.put("/settings", …)` call for a server route. That's fixed and covered by a test, and the scan is now clean on all 18. Then an independent review found 12 more bugs (the probe followed redirects, one protected handler hid an unprotected one in the same file); all 12 are fixed and have tests.
+The demo app in [`tests/fixtures/vulnerable-app`](tests/fixtures/vulnerable-app) has all five mistakes (10 findings, 7 high); [`fixed-app`](tests/fixtures/fixed-app) is the same app done right (0 findings). Before publishing, I ran the scanner on 18 of my own projects (about 1,000 files): the first version mistook a browser `api.put("/settings", …)` call for a server route. That's fixed and covered by a test, and the scan is now clean on all 18. Then an independent review found 12 more bugs (the probe followed redirects, one protected handler hid an unprotected one in the same file); all 12 are fixed and have tests.
 
 **The 2-minute check with plain shell:**
 
