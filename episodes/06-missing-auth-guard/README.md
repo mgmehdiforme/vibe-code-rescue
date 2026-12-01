@@ -103,7 +103,7 @@ Fix recipes for each point (Supabase `auth.getUser` + owner filter, forwarding t
 
 ## 🎬 The episode
 
-**Video:** <YOUTUBE_URL>
+**Video:** https://www.youtube.com/watch?v=NGfs_G_P80Q
 **Sources:** [Orca Security: How AI App Builders Leak Their Own Credentials](https://orca.security/resources/blog/how-ai-app-builders-leak-their-own-credentials) · [Pluto Security: 16,666 exposed ChatGPT Sites](https://pluto.security/blog/exposed-chatgpt-sites/) · [Supabase: function configuration (verify_jwt)](https://supabase.com/docs/guides/functions/function-configuration) · [Supabase: securing edge functions](https://supabase.com/docs/guides/functions/auth) · [Claude Code hooks](https://code.claude.com/docs/en/hooks)
 
 ## ❓ FAQ
