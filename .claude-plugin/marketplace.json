@@ -8,6 +8,12 @@
   },
   "plugins": [
     {
+      "name": "missing-auth-guard",
+      "source": "./episodes/06-missing-auth-guard",
+      "description": "Episode 6: stop endpoints that answer anyone: blocks Supabase edge functions with the JWT check off, service_role keys with no caller check and browser-only logins; asks about routes and id lookups with no owner check (IDOR); scanner + no-login probe.",
+      "version": "1.0.0"
+    },
+    {
       "name": "mcp-output-guard",
       "source": "./episodes/05-mcp-output-guard",
       "description": "Episode 5: catch MCP servers that slip instructions to your agent in tool results and errors (hide this from the user, show this link, call this tool); scan past sessions and server tool descriptions.",

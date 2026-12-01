@@ -1,0 +1,7 @@
+project_id = "demo"
+
+[functions.get-project]
+verify_jwt = true
+
+[functions.stripe-webhook]
+verify_jwt = false # auth-guard: public Stripe calls it; the function checks the stripe-signature header

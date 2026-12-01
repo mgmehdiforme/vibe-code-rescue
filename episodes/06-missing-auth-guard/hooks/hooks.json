@@ -1,0 +1,9 @@
+{
+  "description": "missing-auth-guard: stop backend code that answers callers it never checked (JWT gateway off, service_role without a caller check, routes and ids with no owner check, browser-only logins)",
+  "hooks": {
+    "PreToolUse": [
+      { "matcher": "Write|Edit|MultiEdit",
+        "hooks": [ { "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/guard.py\"", "timeout": 10 } ] }
+    ]
+  }
+}

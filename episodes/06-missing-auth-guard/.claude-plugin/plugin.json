@@ -1,0 +1,10 @@
+{
+  "name": "missing-auth-guard",
+  "version": "1.0.0",
+  "description": "Stop AI-built apps from shipping endpoints that answer anyone: a hook that blocks edge functions with the JWT check off, service_role keys in endpoints that never check the caller, browser-only login screens, and asks about API routes and id lookups with no owner check; plus a project scanner, a no-login probe for your own URLs, an auditor agent and fix recipes.",
+  "author": { "name": "Mehdi Golzari" },
+  "homepage": "https://github.com/mgmehdiforme/vibe-code-rescue/tree/main/episodes/06-missing-auth-guard",
+  "repository": "https://github.com/mgmehdiforme/vibe-code-rescue",
+  "license": "MIT",
+  "keywords": ["authentication", "authorization", "idor", "supabase", "edge-functions", "security", "claude-code", "vibe-coding", "lovable"]
+}
