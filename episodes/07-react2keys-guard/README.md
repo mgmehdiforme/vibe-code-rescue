@@ -104,7 +104,7 @@ Fix recipes for each point (the upgrade, the rotation order, moving a browser AI
 
 ## 🎬 The episode
 
-**Video:** <YOUTUBE_URL>
+**Video:** https://www.youtube.com/watch?v=nXxMGKol_0s
 **Sources:** [CloudSEK: React2Keys (30 Nov 2026)](https://www.cloudsek.com/blog/react2keys-react2shell-ai-powered-credential-theft) · [GitHub advisory: next (GHSA-9qr9-h5gf-34mp)](https://github.com/advisories/GHSA-9qr9-h5gf-34mp) · [GitHub advisory: React Server Components (GHSA-fv66-9v8q-g76r)](https://github.com/advisories/GHSA-fv66-9v8q-g76r) · [React: Critical Security Vulnerability in React Server Components](https://react.dev/blog/2025/12/03/critical-security-vulnerability-in-react-server-components) · [Claude Code hooks](https://code.claude.com/docs/en/hooks)
 
 ## ❓ FAQ
