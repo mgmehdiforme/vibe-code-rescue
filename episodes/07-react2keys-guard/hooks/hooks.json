@@ -1,0 +1,9 @@
+{
+  "description": "react2keys-guard: block React2Shell-vulnerable next / react-server-dom-* installs and pins, public-prefixed secrets and API keys in code",
+  "hooks": {
+    "PreToolUse": [
+      { "matcher": "Bash|Write|Edit|MultiEdit",
+        "hooks": [ { "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/guard.py\"", "timeout": 10 } ] }
+    ]
+  }
+}

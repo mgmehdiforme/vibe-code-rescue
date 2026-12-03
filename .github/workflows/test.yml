@@ -15,3 +15,5 @@ jobs:
         run: python3 episodes/05-mcp-output-guard/tests/test_guard.py
       - name: Episode 6 - missing-auth-guard
         run: python3 episodes/06-missing-auth-guard/tests/test_guard.py
+      - name: Episode 7 - react2keys-guard
+        run: python3 episodes/07-react2keys-guard/tests/test_guard.py

@@ -8,6 +8,12 @@
   },
   "plugins": [
     {
+      "name": "react2keys-guard",
+      "source": "./episodes/07-react2keys-guard",
+      "description": "Episode 7: after React2Keys (50,000+ keys stolen from unpatched Next.js servers): blocks installing or pinning React2Shell versions (CVE-2025-55182), secrets behind NEXT_PUBLIC_/VITE_ prefixes and keys in code; scans lockfiles, lists the keys to rotate and checks your server for the campaign's SSH key.",
+      "version": "1.0.0"
+    },
+    {
       "name": "missing-auth-guard",
       "source": "./episodes/06-missing-auth-guard",
       "description": "Episode 6: stop endpoints that answer anyone: blocks Supabase edge functions with the JWT check off, service_role keys with no caller check and browser-only logins; asks about routes and id lookups with no owner check (IDOR); scanner + no-login probe.",
