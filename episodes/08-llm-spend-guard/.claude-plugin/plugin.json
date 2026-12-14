@@ -1,0 +1,10 @@
+{
+  "name": "llm-spend-guard",
+  "version": "1.0.0",
+  "description": "After a C$75,951 overnight Vertex AI bill that budget alerts didn't stop: a hook that blocks LLM calls in never-ending loops and unlimited retries, asks about LLM calls with no output cap and batch / overnight jobs, and warns that a budget alert is not a spend cap; plus a scanner for missing app-side budgets, rate limits and public AI keys, and a copy-paste spend cap (Python + TypeScript).",
+  "author": { "name": "Mehdi Golzari" },
+  "homepage": "https://github.com/mgmehdiforme/vibe-code-rescue/tree/main/episodes/08-llm-spend-guard",
+  "repository": "https://github.com/mgmehdiforme/vibe-code-rescue",
+  "license": "MIT",
+  "keywords": ["llm", "cost", "spend-cap", "budget", "vertex-ai", "gemini", "openai", "anthropic", "rate-limit", "claude-code", "vibe-coding"]
+}

@@ -1,0 +1,10 @@
+{
+  "name": "runaway-app",
+  "private": true,
+  "dependencies": {
+    "next": "16.1.5",
+    "openai": "^6.0.0",
+    "react": "19.2.1",
+    "react-dom": "19.2.1"
+  }
+}

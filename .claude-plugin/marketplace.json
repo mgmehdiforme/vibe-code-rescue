@@ -8,6 +8,12 @@
   },
   "plugins": [
     {
+      "name": "llm-spend-guard",
+      "source": "./episodes/08-llm-spend-guard",
+      "description": "Episode 8: put a brake on your AI bill: blocks LLM calls in never-ending loops and unlimited retries, asks about calls with no output cap and overnight batch jobs; scanner for missing app-side budgets, rate limits and public AI keys; copy-paste spend cap (Python + TypeScript).",
+      "version": "1.0.0"
+    },
+    {
       "name": "react2keys-guard",
       "source": "./episodes/07-react2keys-guard",
       "description": "Episode 7: after React2Keys (50,000+ keys stolen from unpatched Next.js servers): blocks installing or pinning React2Shell versions (CVE-2025-55182), secrets behind NEXT_PUBLIC_/VITE_ prefixes and keys in code; scans lockfiles, lists the keys to rotate and checks your server for the campaign's SSH key.",
