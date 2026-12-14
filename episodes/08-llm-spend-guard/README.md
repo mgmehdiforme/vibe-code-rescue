@@ -146,7 +146,7 @@ It reserves the worst case (full max output) before the call, so 20 requests in 
 
 ## 🎬 The episode
 
-**Video:** <YOUTUBE_URL>
+**Video:** https://www.youtube.com/watch?v=f3iUZjKcDq4
 **Sources:** [The developer's post on r/googlecloud](https://www.reddit.com/r/googlecloud/comments/1yazk1p/google_sent_me_to_collections_20min_vertex_ai/) · [Google Cloud: budgets and budget alerts](https://docs.cloud.google.com/billing/docs/how-to/budgets) · [Google Cloud: disable billing with budget notifications](https://docs.cloud.google.com/billing/docs/how-to/disable-billing-with-notifications) · [Google Cloud: spend caps now generally available (30 Oct 2026)](https://cloud.google.com/blog/topics/cost-management/google-cloud-spend-caps-now-generally-available) · [Google Cloud: spend cap budgets](https://docs.cloud.google.com/billing/docs/how-to/budgets-spend-caps) · [AWS: create a spend limit](https://docs.aws.amazon.com/accounts/latest/reference/create-spend-limit.html) · [Anthropic: rate limits and spend limits](https://docs.claude.com/docs/en/api/rate-limits) · [Claude Code hooks](https://code.claude.com/docs/en/hooks)
 
 ## ❓ FAQ
