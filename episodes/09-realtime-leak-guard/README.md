@@ -115,7 +115,7 @@ Fix recipes for Supabase (private channel + policy SQL), socket.io, Flask-Socket
 
 ## 🎬 The episode
 
-**Video:** <YOUTUBE_URL>
+**Video:** https://www.youtube.com/watch?v=K1DTvNk6bKo
 **Sources:** [Paul Koeck: How I got a live feed of everyone's Gemini chat titles](https://paul.koeck.dev/writeups/gemini-chat-titles) · [Hacker News discussion](https://news.ycombinator.com/item?id=50980867) · [Supabase: Realtime Authorization](https://supabase.com/docs/guides/realtime/authorization) · [Supabase: Postgres Changes](https://supabase.com/docs/guides/realtime/postgres-changes) · [Claude Code hooks](https://code.claude.com/docs/en/hooks)
 
 ## ❓ FAQ
