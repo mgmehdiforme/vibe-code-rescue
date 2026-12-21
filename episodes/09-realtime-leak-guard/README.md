@@ -21,11 +21,11 @@ A free Claude Code plugin from *Vibe Code Rescue* episode 9.
 
 ## 🔥 Why this exists
 
-Security researcher Paul Koeck [published the write-up on 19 December 2026](https://paul.koeck.dev/writeups/gemini-chat-titles); it reached the [Hacker News front page](https://news.ycombinator.com/item?id=50980867) the next day. In his words:
+Security researcher Paul Koeck [published the write-up on 19 December 2026](https://paul.koeck.dev/writeups/gemini-chat-titles); it was discussed on [Hacker News](https://news.ycombinator.com/item?id=50980867) the next day. From the write-up:
 
 - Some Gemini tasks take a while, so the browser subscribes to a live-update service (Google calls the subscription a **watch**) and gets told when a task changes.
-- The watch his browser asked for contained **his own user ID**. He left that part out. The watch still opened, and **updates for chats that weren't his** started arriving.
-- He tried it **signed out**: no cookies, no token. Same feed.
+- The watch the researcher's browser asked for contained **their own user ID**. Koeck left that part out. The watch still opened, and **updates for other people's chats** started arriving.
+- Koeck tried it **signed out**: no cookies, no token. Same feed.
 - Each update carried the **chat title** Gemini generated from the prompt, already while the task was still *in_progress*, plus a stable pseudonymous ID per user. No full prompts or replies.
 - The service *did* have an access check: private objects were rejected with `UNAUTHENTICATED`. But Gemini's per-user notifications were marked **public**. The user ID was part of the path used to *match* events. It didn't make them private.
 
@@ -103,7 +103,7 @@ Findings (13):
 
 ## 🧪 The three-browser test
 
-The step a scanner can't do, and the one the researcher says he'd add to the regression test: *who gets told it changed?*
+The step a scanner can't do, and the one the researcher would add to the regression test: *who gets told it changed?*
 
 1. **Browser A**: sign in as the owner. **Browser B**: a different account. **Browser C**: a private window, signed out.
 2. Open the page that listens in all three (or subscribe from dev tools to the same topic / room A uses; copy it from A's network tab).
