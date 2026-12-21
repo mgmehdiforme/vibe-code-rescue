@@ -1,6 +1,6 @@
 {
   "name": "realtime-leak-guard",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "After Gemini's live-update feed sent everyone's chat titles to a signed-out browser: a hook that blocks per-user realtime channels anyone can join (Supabase Realtime without private: true, socket.io rooms the client names, public Pusher channels, open realtime.messages policies, open Firebase rules) and asks about filters used as security, broadcasts to every socket and content in topic names; plus a scanner and the three-browser test.",
   "author": { "name": "Mehdi Golzari" },
   "homepage": "https://github.com/mgmehdiforme/vibe-code-rescue/tree/main/episodes/09-realtime-leak-guard",

@@ -48,7 +48,7 @@ def cmd_project(args):
           f"policies on realtime.messages: {summary['realtime_policies']}\n")
     if not findings:
         print("No findings in the code. Now check what the code cannot show:")
-        print("  1. Supabase Dashboard → Realtime → Settings: 'Allow public access' is OFF.")
+        print("  1. Supabase Dashboard > Realtime > Settings: 'Allow public access' is OFF.")
         print("  2. The three-browser test: owner, second account, signed out. Only the owner may receive the event.")
         return 0
     print(f"Findings ({len(findings)}):")
@@ -60,6 +60,10 @@ def cmd_project(args):
 
 
 def main(argv):
+    try:
+        sys.stdout.reconfigure(errors="replace")  # Windows CI consoles (cp1252)
+    except (AttributeError, ValueError):
+        pass
     if len(argv) < 2 or argv[1] in ("-h", "--help"):
         print(__doc__)
         return 0

@@ -11,7 +11,7 @@
       "name": "realtime-leak-guard",
       "source": "./episodes/09-realtime-leak-guard",
       "description": "Episode 9: after Gemini's live feed sent everyone's chat titles to a signed-out browser: blocks per-user realtime channels anyone can join (Supabase Realtime without private: true, socket.io rooms the client names, public Pusher channels, open realtime.messages policies and Firebase rules); asks about filters used as security and broadcasts to every socket; scanner + the three-browser test.",
-      "version": "1.0.0"
+      "version": "1.0.1"
     },
     {
       "name": "llm-spend-guard",

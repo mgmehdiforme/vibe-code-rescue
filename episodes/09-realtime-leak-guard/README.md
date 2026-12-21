@@ -46,22 +46,23 @@ You need `python3` 3.8+ and nothing else: no pip, no npm, no API key, nothing le
 
 ## 🛡 What it blocks
 
-Before every `Write`, `Edit` and `MultiEdit`, the hook checks what the change **adds** (it compares the file before and after, so problems you already had don't block unrelated edits):
+Before every `Write`, `Edit` and `MultiEdit` (and every `Bash` command, only to catch changes to the allowlist), the hook checks what the change **adds** (it compares the file before and after, so problems you already had don't block unrelated edits):
 
 | When Claude is about to… | Decision |
 |---|---|
 | open a **Supabase Realtime** channel named after a user / chat / room (`` channel(`tasks:${userId}`) ``, `'room-' + id`) for broadcast or presence **without** `{ config: { private: true } }` | **blocked** |
-| `socket.join(...)` (socket.io), `join_room(...)` (Flask-SocketIO) or `enter_room(...)` (python-socketio) with a room taken from the **client** (event payload, `handshake.query`) and no access check before it | **blocked** |
+| `socket.join(...)` (socket.io), `join_room(...)` (Flask-SocketIO) or `enter_room(...)` (python-socketio) with a room taken from the **client** (event payload, also through a local variable; `handshake.query` / `handshake.auth`) and no access check before it | **blocked** |
 | subscribe or trigger a per-user **Pusher** channel that is not `private-` / `presence-` | **blocked** |
-| write a policy on `realtime.messages` with `using (true)` / `with check (true)` | **blocked** |
-| write **Firebase** rules that let anyone read: `allow read: if true`, `allow read;`, `".read": true` | **blocked** |
+| write a policy on `realtime.messages` that never checks the topic: `using (true)`, `using (auth.uid() is not null)`, … (no `realtime.topic()`) | **blocked** |
+| write **Firebase** rules that let anyone read user data: `allow read: if true` on a per-user path (users, chats, messages…), the console's *test mode* rule `if request.time < …`, `".read": true` | **blocked** |
+| write Firebase rules where *any signed-in user* can read user data (`if request.auth != null`, `".read": "auth != null"`), or a public read on a path that may be public on purpose | asks you |
 | filter a `postgres_changes` subscription on `user_id=eq.…` / owner / tenant | asks you: *the filter isn't security, RLS on the table is; is it on?* |
-| send user data (title, message, email, userId…) to **every** socket: `io.emit`, `wss.clients.forEach(send)`, `socketio.emit` without `to=` | asks you |
+| send user data (title, message, email, userId…) to **every** socket: `io.emit`, `socket.broadcast.emit`, `wss.clients.forEach(send)` (socket.io or plain `ws`), `socketio.emit` without `to=`, Flask-SocketIO `emit(..., broadcast=True)` | asks you |
 | put content (a title, prompt, message, email) into a channel name | asks you (Gemini's titles travelled inside the event path) |
 
-Comments are masked before matching; `.md` files are never checked. To allow something on purpose, **you** add `realtime-guard: ignore <reason>` on that line (or the line above), or a glob to `.realtimeguardignore`. The hook never tells the model how to bypass it: a marker that arrives in the same edit as the problem only turns the block into a question for you, and any change to `.realtimeguardignore` asks first. Modes: `REALTIME_LEAK_GUARD_MODE=block` (default), `ask`, `warn`, `off`.
+Comments are masked before matching; `.md` files are never checked. To allow something on purpose, **you** add `realtime-guard: ignore <reason>` on that line (or the line above), or a glob to `.realtimeguardignore`. The hook never tells the model how to bypass it: a marker that arrives in the same edit as the problem only turns the block into a question for you, an existing marker only covers its line while that line is unchanged, and any change to `.realtimeguardignore` (by an edit or a shell command) asks first. Modes: `REALTIME_LEAK_GUARD_MODE=block` (default), `ask`, `warn`, `off`.
 
-**What it can't see.** It's pattern matching on one file at a time, not a type checker. It can't see dashboard settings (Supabase's *Allow public access* switch), an access check that lives in another file, Ably capabilities, SSE endpoints, or GraphQL subscriptions. It's a tripwire for the shapes AI tools generate. The three-browser test below is the proof.
+**What it can't see.** It's pattern matching on one file at a time, not a type checker. It can't see dashboard settings (Supabase's *Allow public access* switch), an access check that lives in another file, named handler functions (`socket.on('join', handleJoin)`), NestJS `@SubscribeMessage` gateways, Laravel Echo, Ably capabilities, SSE endpoints, GraphQL subscriptions, or code written through shell commands. It's a tripwire for the shapes AI tools generate. The three-browser test below is the proof.
 
 ## 🔍 Audit your app
 
@@ -97,7 +98,7 @@ Findings (13):
 3. **Database changes go through RLS.** Tables streamed with `postgres_changes` have RLS on and a SELECT policy for the owner; Realtime only sends a row to a subscriber who can read it ([docs](https://supabase.com/docs/guides/realtime/postgres-changes)). The `filter` is not security, and DELETE events are not checked by RLS.
 4. **No content in names.** Topic and room names hold opaque IDs, never titles, prompts or emails.
 5. **No broadcast to everyone.** User data goes to the owner's room, not `io.emit`.
-6. **Rules are closed by default.** No `allow read: if true`, no `".read": true`.
+6. **Rules are closed by default.** No `allow read: if true` or test-mode dates on user data, no `".read": true`, and not just "any signed-in user".
 7. **The three-browser test passes** (below).
 
 ## 🧪 The three-browser test
@@ -128,14 +129,14 @@ Fix recipes for Supabase (private channel + policy SQL), socket.io, Flask-Socket
 
 ```
 .claude-plugin/plugin.json        plugin manifest
-hooks/hooks.json                  PreToolUse on Write | Edit | MultiEdit
+hooks/hooks.json                  PreToolUse on Bash (allowlist only) | Write | Edit | MultiEdit
 scripts/guard.py                  the hook (block / ask / warn / off)
 scripts/scan.py                   project scanner (CLI + CI)
 scripts/rt_lib.py                 Supabase, socket.io, Flask-SocketIO, python-socketio, Pusher, SQL and Firebase checks
 skills/realtime-audit/            checklist, fix recipes, the three-browser test
 commands/realtime-check.md        /realtime-check
 agents/realtime-auditor.md        read-only auditor agent
-tests/test_guard.py               python3 tests/test_guard.py (46 tests)
+tests/test_guard.py               python3 tests/test_guard.py (60 tests)
 tests/fixtures/                   leaky-app and safe-app demo projects
 ```
 

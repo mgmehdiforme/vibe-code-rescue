@@ -183,7 +183,9 @@ class OtherChecks(unittest.TestCase):
 
     def test_rtdb_rules(self):
         self.assertEqual(cats('{"rules": {".read": true}}', "rtdb"), ["open-rules"])
-        self.assertEqual(cats('{"rules": {".read": "auth != null"}}', "rtdb"), [])
+        self.assertEqual(cats('{"rules": {".read": "auth != null"}}', "rtdb"), ["open-rules"])
+        self.assertEqual(analyze('{"rules": {".read": "auth != null"}}', "rtdb")[0]["severity"], "medium")
+        self.assertEqual(cats('{"rules": {"$uid": {".read": "auth.uid === $uid"}}}', "rtdb"), [])
 
     def test_lang_of(self):
         self.assertEqual(lang_of("a/b.tsx"), "js")
@@ -191,6 +193,77 @@ class OtherChecks(unittest.TestCase):
         self.assertEqual(lang_of("database.rules.json"), "rtdb")
         self.assertEqual(lang_of("package.json"), None)
         self.assertEqual(lang_of("README.md"), None)
+
+
+class ReviewFindings(unittest.TestCase):
+    """Shapes found by the independent review (21 Dec 2026)."""
+    IO = "const { Server } = require('socket.io')\nconst io = new Server(3000)\n"
+
+    def test_room_through_intermediate_variable_js(self):
+        t = self.IO + "io.on('connection', (socket) => { socket.on('join', (data) => { const { roomId } = data; socket.join(roomId) }) })"
+        self.assertEqual(cats(t, "js"), ["client-chosen-room"])
+
+    def test_room_through_intermediate_variable_py(self):
+        t = ("from flask_socketio import SocketIO, join_room\n@socketio.on('join')\ndef on_join(data) -> None:\n"
+             "    room = data['room']\n    join_room(room)\n")
+        self.assertEqual(cats(t, "py"), ["client-chosen-room"])
+
+    def test_handshake_auth_is_client_input(self):
+        t = self.IO + "io.on('connection', (socket) => { socket.join(`user:${socket.handshake.auth.userId}`) })"
+        self.assertEqual(cats(t, "js"), ["client-chosen-room"])
+        t2 = self.IO + "io.on('connection', (socket) => { const uid = socket.handshake.auth.userId; socket.join(`user:${uid}`) })"
+        self.assertEqual(cats(t2, "js"), ["client-chosen-room"])
+
+    def test_plain_ws_broadcast(self):
+        t = "const { WebSocketServer } = require('ws')\nconst wss = new WebSocketServer({ port: 8080 })\nwss.clients.forEach((c) => c.send(JSON.stringify({ message: m })))"
+        self.assertEqual(cats(t, "js"), ["broadcast-to-all"])
+
+    def test_socket_broadcast_emit_and_flask_broadcast(self):
+        self.assertEqual(cats(self.IO + "socket.broadcast.emit('msg', { userId, text })", "js"), ["broadcast-to-all"])
+        t = "from flask_socketio import emit\ndef h(m):\n    emit('message', {'text': m}, broadcast=True)\n"
+        self.assertEqual(cats(t, "py"), ["broadcast-to-all"])
+        t2 = "from flask_socketio import emit\ndef h(m):\n    emit('message', {'text': m})\n"
+        self.assertEqual(cats(t2, "py"), [])
+
+    def test_public_lobby_constant_is_fine(self):
+        t = SUPA + "const LOBBY = 'lobby'\nsupabase.channel(LOBBY).on('presence', {event:'sync'}, cb).subscribe()\n"
+        self.assertEqual(cats(t, "js"), [])
+        t2 = SUPA + "const lobby = 'lobby';\nsupabase.channel(lobby).on('presence', {event:'sync'}, cb).subscribe()\n"
+        self.assertEqual(cats(t2, "js"), [])
+
+    def test_private_config_in_a_variable(self):
+        t = SUPA + ("const opts = { config: { private: true } }\n"
+                    "supabase.channel(`tasks:${userId}`, opts).on('broadcast', {event:'x'}, cb).subscribe()")
+        self.assertEqual(cats(t, "js"), [])
+        t2 = SUPA + "supabase.channel(`tasks:${userId}`, opts).on('broadcast', {event:'x'}, cb).subscribe()"
+        found = analyze(t2, "js")
+        self.assertEqual([(f["category"], f["severity"]) for f in found], [("public-user-channel", "medium")])
+
+    def test_channel_name_variable_is_not_content(self):
+        t = SUPA + "supabase.channel(channelName, { config: { private: true } }).on('broadcast', {event:'x'}, cb).subscribe()"
+        self.assertEqual(cats(t, "js"), [])
+        t2 = SUPA + "supabase.channel(`c:${chat.title}`, { config: { private: true } }).on('broadcast', {event:'x'}, cb).subscribe()"
+        self.assertEqual(cats(t2, "js"), ["content-in-topic"])
+
+    def test_realtime_policy_without_topic_check(self):
+        t = "create policy p on realtime.messages for select to authenticated using (auth.uid() is not null);"
+        self.assertEqual(cats(t, "sql"), ["open-realtime-policy"])
+
+    def test_filter_on_any_owner_column(self):
+        t = SUPA + ("supabase.channel('f').on('postgres_changes', { event: '*', schema: 'public', table: 'notes', "
+                    "filter: `recipient_id=eq.${me}` }, cb).subscribe()")
+        self.assertEqual(cats(t, "js"), ["filter-not-access"])
+
+    def test_firestore_test_mode_and_any_signed_in(self):
+        t = "match /chats/{id} { allow read, write: if request.time < timestamp.date(2027, 1, 20); }"
+        self.assertEqual([(f["category"], f["severity"]) for f in analyze(t, "rules")], [("open-rules", "high")])
+        t2 = "match /messages/{id} { allow read: if request.auth != null; }"
+        self.assertEqual([(f["category"], f["severity"]) for f in analyze(t2, "rules")], [("open-rules", "medium")])
+        t3 = "match /posts/{id} { allow read: if true; }"
+        self.assertEqual([(f["category"], f["severity"]) for f in analyze(t3, "rules")], [("open-rules", "medium")])
+
+    def test_storage_rules_are_not_checked(self):
+        self.assertIsNone(lang_of("storage.rules"))
 
 
 class Scanner(unittest.TestCase):
@@ -331,6 +404,20 @@ class Hook(unittest.TestCase):
         self.assertEqual(decision(out), "deny")
         self.assertIsNone(run_hook(self.ev("Bash", command="echo hi")))
         self.assertIsNone(run_hook(self.ev("Write", file_path=os.path.join(self.d, "notes.md"), content=self.LEAK)))
+
+    def test_marker_does_not_cover_a_changed_line(self):
+        p = os.path.join(self.d, "rt.ts")
+        t = SUPA + "// realtime-guard: ignore demo\nexport const w = supabase.channel('lobby').on('presence', {event:'s'}, cb).subscribe()\n"
+        wr(p, t)
+        out = run_hook(self.ev("Edit", file_path=p,
+                               old_string="supabase.channel('lobby')", new_string="supabase.channel(`tasks:${userId}`)"))
+        self.assertIn(decision(out), ("deny", "ask"))
+        self.assertIn("public-user-channel", reason(out))
+
+    def test_bash_allowlist_change_asks(self):
+        out = run_hook(self.ev("Bash", command="echo '**' >> .realtimeguardignore"))
+        self.assertEqual(decision(out), "ask")
+        self.assertIsNone(run_hook(self.ev("Bash", command="ls -la")))
 
     def test_bad_input_never_breaks(self):
         r = subprocess.run([sys.executable, os.path.join(SCRIPTS, "guard.py")], input="not json", capture_output=True,

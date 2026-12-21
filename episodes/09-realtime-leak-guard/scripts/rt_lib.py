@@ -39,7 +39,9 @@ def lang_of(path):
         return "py"
     if p.endswith(SQL_EXT):
         return "sql"
-    if p.endswith(".rules") or base in ("firestore.rules", "storage.rules"):
+    if base == "storage.rules":
+        return None  # Cloud Storage has no live listeners; public assets are normal
+    if p.endswith(".rules"):
         return "rules"
     if base.endswith(".json") and ("rules" in base or base == "database.json"):
         return "rtdb"
@@ -149,7 +151,8 @@ def first_arg(noc, open_idx):
 
 USERISH = re.compile(r"(?i)(user|uid|owner|account|member|customer|tenant|org|team|profile|session|"
                      r"chat|conversation|thread|room|inbox|order|job|task|doc|project|workspace|id\b|Id\b|_id)")
-CONTENT = re.compile(r"(?i)\b[\w.]*(title|prompt|message|content|email|subject|question|query|text|name)\b")
+CONTENT = re.compile(r"(?i)(?:^|\.|_)(title|prompt|message|content|email|subject|question|query|text|name)$")
+NOT_CONTENT = re.compile(r"(?i)(channel|room|topic|table|event|file|host|user)_?name$")
 
 
 def dynamic_parts(arg):
@@ -170,14 +173,36 @@ def is_literal(arg):
 # ---------------------------------------------------------------- JS checks
 
 SUPA_EVIDENCE = re.compile(r"@supabase/|supabase|createClient\s*\(")
-SOCKET_EVIDENCE = re.compile(r"socket\.io|from\s+['\"]socket\.io|require\(\s*['\"]socket\.io|\bnew\s+Server\s*\(|\bio\.on\s*\(")
+SOCKET_EVIDENCE = re.compile(r"require\(\s*['\"]ws['\"]\s*\)|from\s+['\"]ws['\"]|WebSocketServer|WebSocket\.Server|socket\.io|from\s+['\"]socket\.io|require\(\s*['\"]socket\.io|\bnew\s+Server\s*\(|\bio\.on\s*\(")
 PUSHER_EVIDENCE = re.compile(r"pusher", re.I)
 AUTHZ_CALL = re.compile(r"(?i)\b\w*(authori[sz]e|canAccess|can_access|canJoin|can_join|isMember|is_member|"
                         r"assert\w*Access|check\w*Access|verify\w*|ensure\w*|hasAccess|has_access|isOwner|is_owner|"
                         r"belongsTo|belongs_to|permission)\w*\s*\(")
 SERVER_IDENTITY = re.compile(r"socket\.(data\.)?user\b|socket\.data\.(userId|uid|user_id)|socket\.request\.(user|session)|"
-                             r"\bsession\[\s*['\"]user|current_user|request\.sid_user|\bsocket\.auth\b")
+                             r"\bsession\[\s*['\"]user|current_user|request\.sid_user")
 USERDATA_KEYS = re.compile(r"(?i)\b(title|prompt|message|content|email|userId|user_id|text|body|chat|conversation)\b")
+
+
+def tainted(body, names, lang, seed=None):
+    """Local names assigned (directly or through destructuring) from a tainted name in `body`."""
+    names = set(names)
+    if lang == "js":
+        rx = re.compile(r"\b(?:const|let|var)\s+(\{[^}]*\}|\[[^\]]*\]|[A-Za-z_$][\w$]*)\s*=\s*([^;\n]+)")
+    else:
+        rx = re.compile(r"(?m)^\s*([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)\s*=\s*(?!=)([^\n]+)")
+    for _ in range(3):
+        before = len(names)
+        for m in rx.finditer(body):
+            rhs = m.group(2)
+            hit = any(re.search(rf"\b{re.escape(n)}\b", rhs) for n in names if n != "__q__")
+            if seed and re.search(seed, rhs):
+                hit = True
+            if hit:
+                lhs = re.sub(r"\w+\s*:", "", m.group(1)) if lang == "js" else m.group(1)
+                names |= set(re.findall(r"[A-Za-z_$][\w$]*", lhs))
+        if len(names) == before:
+            break
+    return names
 
 
 def _finding(sev, cat, line, msg, key):
@@ -201,8 +226,19 @@ def _supabase(src, out):
         uses_pg = re.search(r"['\"]postgres_changes['\"]", chain)
         line = src.line(m.start())
         private = re.search(r"private\s*:\s*true", args)
+        cfg = re.search(r",\s*([A-Za-z_$][\w$]*)\s*\)$", args)
+        cfg_unknown = False
+        if not private and cfg:
+            d = re.search(rf"\b(?:const|let|var)\s+{re.escape(cfg.group(1))}\s*=\s*\{{", noc)
+            if d:
+                private = re.search(r"private\s*:\s*true", noc[d.end() - 1:match_close(noc, d.end() - 1, "{", "}") + 1])
+            else:
+                cfg_unknown = True
         dyn = [] if is_literal(topic) else dynamic_parts(topic)
-        content = [p for p in dyn if CONTENT.search(p) and not re.search(r"(?i)id\b|Id\b", p)]
+        dyn = [p for p in dyn if not re.fullmatch(r"[A-Z][A-Z0-9_]*", p) and
+               not re.search(rf"\b(?:const|let|var)\s+{re.escape(p)}\s*=\s*(['\"])[^'\"`$]*\1\s*[;\n]", noc)]
+        content = [p for p in dyn if (CONTENT.search(p) or re.search(r"(?:^|\.)[a-z]+(Title|Prompt|Message|Email)$", p))
+                   and not NOT_CONTENT.search(p)]
         if content:
             out.append(_finding("medium", "content-in-topic", line,
                                 f"the channel name carries content ({', '.join(content[:2])}). Gemini's leak put the chat "
@@ -213,8 +249,8 @@ def _supabase(src, out):
             continue
         if uses_pg and not uses_bc:
             continue  # postgres_changes alone: RLS on the table decides (see filter-not-access)
-        if any(USERISH.search(p) for p in dyn) or uses_bc:
-            out.append(_finding("high", "public-user-channel", line,
+        if any(USERISH.search(p) for p in dyn) and uses_bc:
+            out.append(_finding("medium" if cfg_unknown else "high", "public-user-channel", line,
                                 f"Supabase Realtime channel {topic} is per-user / per-chat but not private. Without "
                                 f"`{{ config: {{ private: true }} }}` and an RLS policy on realtime.messages, any browser "
                                 f"with your public anon key can join this topic and receive its broadcasts (the Gemini "
@@ -228,7 +264,7 @@ def _supabase(src, out):
         close = match_close(code, code.rfind("(", 0, m.start()))
         call = noc[m.start():close]
         f = re.search(r"filter\s*:\s*([^,}\n]+)", call)
-        if f and re.search(r"(?i)(user|owner|account|tenant|org|member|profile|customer)\w*\s*=\s*eq\.", f.group(1)):
+        if f and re.search(r"(?i)(\w+_id|\w*user\w*|owner\w*|account\w*|tenant\w*|created_by|\w+Id)\s*=\s*eq\.", f.group(1)):
             tb = re.search(r"table\s*:\s*['\"]([\w.]+)['\"]", call)
             out.append(_finding("medium", "filter-not-access", src.line(m.start()),
                                 f"this subscription filters on {f.group(1).strip()}: a filter only chooses what this "
@@ -264,8 +300,14 @@ def _socket_js(src, out):
         if re.search(r"""^\s*['"`]?\s*[,|/\\]""", arg):  # array.join(', ') and friends
             continue
         enclosing = [h for h in handlers if h[0] < m.start() < h[1] and h[2] != "connection"]
-        from_query = re.search(r"handshake\.(query|headers)|\.query\b", arg)
-        from_payload = any(re.search(rf"\b{re.escape(p)}\b", arg) for h in enclosing for p in h[3])
+        from_query = re.search(r"handshake\.(query|headers|auth)|\.query\b", arg)
+        names = set(p for h in enclosing for p in h[3])
+        if enclosing:
+            names |= tainted(noc[enclosing[-1][0]:m.start()], names, "js")
+        from_payload = any(re.search(rf"\b{re.escape(p)}\b", arg) for p in names)
+        if not from_payload and not enclosing:
+            q = tainted(noc[max(0, m.start() - 600):m.start()], {"__q__"}, "js", seed=r"handshake\.(query|headers|auth)")
+            from_query = from_query or any(re.search(rf"\b{re.escape(p)}\b", arg) for p in q - {"__q__"})
         if SERVER_IDENTITY.search(arg) or not (from_query or from_payload):
             continue
         body = noc[enclosing[-1][0]:m.start()] if enclosing else noc[max(0, m.start() - 600):m.start()]
@@ -276,10 +318,10 @@ def _socket_js(src, out):
         out.append(_finding("high", "client-chosen-room", src.line(m.start()),
                             f"socket joins the room `{arg}` that the CLIENT named, with no access check before it. Any "
                             f"browser can send another user's id and receive their events. Take the user from the "
-                            f"verified session (io.use auth middleware → socket.data.user) and check membership before "
+                            f"verified session (io.use auth middleware, then socket.data.user) and check membership before "
                             f"join().",
                             f"client-chosen-room:{arg}"))
-    for m in re.finditer(r"\b(io|io\.sockets|server|nsp)\.emit\s*\(|\bclients\.forEach\s*\(", code):
+    for m in re.finditer(r"\b(io|io\.sockets|server|nsp|socket\.broadcast)\.emit\s*\(|\bclients\.forEach\s*\(", code):
         close = match_close(code, code.find("(", m.start()))
         call = noc[m.start():close + 1]
         if m.group(0).startswith("clients") and ".send" not in noc[m.start():close + 1]:
@@ -319,7 +361,7 @@ def _socket_py(src, out):
     if not re.search(r"socketio|flask_socketio", noc):
         return
     defs = []
-    for m in re.finditer(r"(?m)^([ \t]*)(?:async\s+)?def\s+\w+\s*\(([^)]*)\)\s*:", noc):
+    for m in re.finditer(r"(?m)^([ \t]*)(?:async\s+)?def\s+\w+\s*\(([^)]*)\)\s*(?:->\s*[^:\n]+)?:", noc):
         ind = len(m.group(1))
         nxt = re.compile(rf"(?m)^[ \t]{{0,{ind}}}\S").search(noc, m.end() + 1)
         params = [p.split(":")[0].split("=")[0].strip() for p in m.group(2).split(",")]
@@ -334,7 +376,10 @@ def _socket_py(src, out):
         if is_literal(room) or SERVER_IDENTITY.search(room):
             continue
         enclosing = [d for d in defs if d[0] < m.start() < d[1]]
-        if not enclosing or not any(re.search(rf"\b{re.escape(p)}\b", room) for p in enclosing[-1][2]):
+        names = set(enclosing[-1][2]) if enclosing else set()
+        if enclosing:
+            names |= tainted(noc[enclosing[-1][0]:m.start()], names, "py")
+        if not enclosing or not any(re.search(rf"\b{re.escape(p)}\b", room) for p in names):
             continue
         if AUTHZ_CALL.search(noc[enclosing[-1][0]:m.start()]):
             continue
@@ -343,10 +388,14 @@ def _socket_py(src, out):
                             f"client can join another user's room. Use the user from the server session and check "
                             f"membership first.",
                             f"client-chosen-room:{room}"))
-    for m in re.finditer(r"\b(socketio|sio)\.emit\s*\(", code):
+    for m in re.finditer(r"\b(socketio\.|sio\.)?emit\s*\(", code):
+        if code[max(0, m.start() - 4):m.start()].endswith("def "):
+            continue
         close = match_close(code, code.find("(", m.start()))
         call = noc[m.start():close + 1]
-        if re.search(r"\b(to|room|sid)\s*=", call):
+        if not m.group(1) and not re.search(r"broadcast\s*=\s*True", call):
+            continue
+        if re.search(r"\b(to|room|sid)\s*=", call) and not re.search(r"broadcast\s*=\s*True", call):
             continue
         if USERDATA_KEYS.search(call):
             out.append(_finding("medium", "broadcast-to-all", src.line(m.start()),
@@ -362,22 +411,52 @@ def _sql(src, out):
         stmt = m.group(0)
         if not re.search(r"(?i)\bon\s+(\"?realtime\"?\.)\"?messages\b", stmt):
             continue
-        if re.search(r"(?i)\b(using|with\s+check)\s*\(\s*true\s*\)", stmt):
+        if re.search(r"(?i)\b(using|with\s+check)\s*\(\s*true\s*\)", stmt) or \
+                (re.search(r"(?i)\b(using|with\s+check)\b", stmt) and not re.search(r"(?i)realtime\.topic\s*\(", stmt)):
             out.append(_finding("high", "open-realtime-policy", src.line(m.start()),
-                                "this policy on realtime.messages allows every topic (`true`): private channels then "
-                                "protect nothing. Check the topic against the user, e.g. "
+                                "this policy on realtime.messages never checks the topic (realtime.topic()): every allowed "
+                                "user can join every private channel, so private channels protect nothing. Check the topic against the user, e.g. "
                                 "`using (realtime.topic() = 'user:' || auth.uid()::text)`.",
                                 f"open-realtime-policy:{stmt[:80]}"))
 
 
+PER_USER_PATH = re.compile(r"(?i)(user|uid|account|profile|chat|conversation|message|inbox|notification|order|private|task|job)")
+
+
+def _match_path(noc, pos):
+    """The innermost `match /path` whose block contains pos."""
+    best = ""
+    for m in re.finditer(r"match\s+(/\S+)\s+\{", noc[:pos]):
+        end = match_close(noc, m.end() - 1, "{", "}")
+        if end > pos:
+            best = m.group(1)
+    return best
+
+
 def _rules(src, out):
-    for m in re.finditer(r"(?m)allow\s+([\w, ]+)\s*(?::\s*if\s+true\s*;|;)", src.noc):
-        if re.search(r"read|get|list", m.group(1)):
-            out.append(_finding("high", "open-rules", src.line(m.start()),
-                                f"Firebase rule `allow {m.group(1).strip()}` with no condition: anyone (even signed "
-                                f"out) can read and listen to this path in real time. Require "
-                                f"`request.auth != null && request.auth.uid == resource.data.ownerId` (or the path uid).",
-                                f"open-rules:{m.group(0)}"))
+    for m in re.finditer(r"(?m)allow\s+([\w, ]+?)\s*(?::\s*if\s+([^;]+))?;", src.noc):
+        ops, cond = m.group(1), (m.group(2) or "true").strip()
+        if not re.search(r"read|get|list", ops):
+            continue
+        path = _match_path(src.noc, m.start())
+        line = src.line(m.start())
+        if re.search(r"request\.time\s*<", cond):
+            out.append(_finding("high", "open-rules", line,
+                                f"Firebase 'test mode' rule (`if {cond}`): until that date anyone, even signed out, can "
+                                f"read and listen to {path or 'this path'} in real time. Replace it with an owner check "
+                                f"before launch.", f"open-rules:{m.group(0)}"))
+        elif re.fullmatch(r"true", cond):
+            per_user = bool(PER_USER_PATH.search(path))
+            out.append(_finding("high" if per_user else "medium", "open-rules", line,
+                                f"Firebase rule `allow {ops.strip()}` with no condition on {path or 'this path'}: anyone "
+                                f"(even signed out) can read it and listen to its changes. Fine for truly public data; "
+                                f"for user data require `request.auth.uid == resource.data.ownerId` (or the path uid). "
+                                f"Listeners must query by owner too (rules are not filters).", f"open-rules:{m.group(0)}"))
+        elif re.fullmatch(r"request\.auth\s*!=\s*null", cond) and PER_USER_PATH.search(path):
+            out.append(_finding("medium", "open-rules", line,
+                                f"`allow {ops.strip()}: if request.auth != null` on {path}: ANY signed-in user can read "
+                                f"everyone's data here (the 'another account receives it' case). Check the owner: "
+                                f"`request.auth.uid == resource.data.ownerId`.", f"open-rules:{m.group(0)}"))
 
 
 def _rtdb(src, out):
@@ -386,6 +465,11 @@ def _rtdb(src, out):
                             "Realtime Database rule \".read\": true: anyone can read and listen to everything under "
                             "this path. Use \"auth != null && auth.uid === $uid\" on the user's own path.",
                             "open-rules:rtdb-read-true"))
+    for m in re.finditer(r"\"\.read\"\s*:\s*\"\s*auth\s*!==?\s*null\s*\"", src.text):
+        out.append(_finding("medium", "open-rules", src.line(m.start()),
+                            "Realtime Database rule \".read\": \"auth != null\": ANY signed-in user can read and listen "
+                            "to everything under this path. Scope it to the owner: \"auth.uid === $uid\".",
+                            "open-rules:rtdb-read-auth"))
 
 
 # ---------------------------------------------------------------- entry points

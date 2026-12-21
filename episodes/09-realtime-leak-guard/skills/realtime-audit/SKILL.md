@@ -87,6 +87,7 @@ match /chats/{chatId} {
   allow read: if request.auth != null && request.auth.uid == resource.data.ownerId;
 }
 ```
+Rules are not filters: a listener on the whole collection is now rejected. Query by owner (`where('ownerId', '==', uid)`) instead of loosening the rule back to `request.auth != null` (that lets ANY signed-in user read everyone's chats). Replace the console's test-mode rule (`if request.time < ...`) before launch.
 
 ## The three-browser test (the part a scanner cannot do)
 1. Browser A: sign in as the owner. Browser B: a different account. Browser C: a private window, signed out.

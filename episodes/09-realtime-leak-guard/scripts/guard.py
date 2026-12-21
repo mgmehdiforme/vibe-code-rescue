@@ -18,8 +18,9 @@ import json
 import os
 import sys
 
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from rt_lib import IGNORE_FILE, MARKER, analyze, ignored, lang_of, load_ignore, marked  # noqa: E402
+IGNORE_FILE, MARKER = ".realtimeguardignore", "realtime-guard: ignore"
 
 MODE = os.environ.get("REALTIME_LEAK_GUARD_MODE", "block").lower()
 # No bypass instructions here on purpose: the model reads this text, and only the user should allowlist.
@@ -65,6 +66,7 @@ def file_findings(path, before, after):
     for f in analyze(before, lang) if before else []:
         old_keys[f["key"]] = old_keys.get(f["key"], 0) + 1
     before_marks = {l.strip() for l in before.splitlines() if MARKER in l}
+    before_lines = {l.strip() for l in before.splitlines()}
     lines = after.splitlines()
     out = []
     for f in analyze(after, lang):
@@ -75,8 +77,10 @@ def file_findings(path, before, after):
         if marked(lines, f["line"]):
             marks = [lines[k - 1].strip() for k in (f["line"], f["line"] - 1)
                      if 1 <= k <= len(lines) and MARKER in lines[k - 1]]
-            if any(m in before_marks for m in marks) and after.count(MARKER) <= before.count(MARKER):
-                continue  # the user's existing allowlist comment
+            covered = lines[f["line"] - 1].strip() if 1 <= f["line"] <= len(lines) else ""
+            unchanged = covered in before_lines
+            if any(m in before_marks for m in marks) and unchanged and after.count(MARKER) <= before.count(MARKER):
+                continue  # the user's existing allowlist comment, on a line that did not change
             sev, msg = "medium", msg + " This edit also adds an ignore marker: confirm with the user."
         out.append((sev, f["category"], msg))
     if not out and after.count(MARKER) > before.count(MARKER):
@@ -105,6 +109,8 @@ def decide(found):
 def main():
     if MODE == "off":
         return
+    global analyze, ignored, lang_of, load_ignore, marked
+    from rt_lib import analyze, ignored, lang_of, load_ignore, marked  # inside the safety net
     try:
         event = json.load(sys.stdin)
     except ValueError:
@@ -113,7 +119,15 @@ def main():
         return
     tool = event.get("tool_name", "")
     inp = event.get("tool_input") or {}
-    if tool not in ("Write", "Edit", "MultiEdit") or not isinstance(inp, dict):
+    if not isinstance(inp, dict):
+        return
+    if tool == "Bash":
+        cmd = s(inp.get("command"))
+        if IGNORE_FILE in cmd or MARKER in cmd:
+            decide([("medium", "allowlist-change", "this command changes what realtime-leak-guard ignores "
+                                                   "(.realtimeguardignore or an ignore marker).")])
+        return
+    if tool not in ("Write", "Edit", "MultiEdit"):
         return
     path = s(inp.get("file_path"))
     if not path:
