@@ -1,0 +1,1 @@
+{ "rules": { "notifications": { ".read": true, ".write": "auth != null" } } }

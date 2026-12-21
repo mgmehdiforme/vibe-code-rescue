@@ -19,3 +19,5 @@ jobs:
         run: python3 episodes/07-react2keys-guard/tests/test_guard.py
       - name: Episode 8 - llm-spend-guard
         run: python3 episodes/08-llm-spend-guard/tests/test_guard.py
+      - name: Episode 9 - realtime-leak-guard
+        run: python3 episodes/09-realtime-leak-guard/tests/test_guard.py

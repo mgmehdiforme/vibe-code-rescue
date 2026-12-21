@@ -1,0 +1,9 @@
+{
+  "description": "realtime-leak-guard: block per-user realtime channels anyone can join; ask about filters used as security, broadcasts to every socket and content in topic names",
+  "hooks": {
+    "PreToolUse": [
+      { "matcher": "Write|Edit|MultiEdit",
+        "hooks": [ { "type": "command", "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/guard.py\"", "timeout": 10 } ] }
+    ]
+  }
+}

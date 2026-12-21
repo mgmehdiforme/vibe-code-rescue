@@ -8,6 +8,12 @@
   },
   "plugins": [
     {
+      "name": "realtime-leak-guard",
+      "source": "./episodes/09-realtime-leak-guard",
+      "description": "Episode 9: after Gemini's live feed sent everyone's chat titles to a signed-out browser: blocks per-user realtime channels anyone can join (Supabase Realtime without private: true, socket.io rooms the client names, public Pusher channels, open realtime.messages policies and Firebase rules); asks about filters used as security and broadcasts to every socket; scanner + the three-browser test.",
+      "version": "1.0.0"
+    },
+    {
       "name": "llm-spend-guard",
       "source": "./episodes/08-llm-spend-guard",
       "description": "Episode 8: put a brake on your AI bill: blocks LLM calls in never-ending loops and unlimited retries, asks about calls with no output cap and overnight batch jobs; scanner for missing app-side budgets, rate limits and public AI keys; copy-paste spend cap (Python + TypeScript).",
